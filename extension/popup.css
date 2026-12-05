@@ -1,0 +1,23 @@
+body {
+  inline-size: 22rem;
+  min-inline-size: 22rem;
+  min-block-size: 24rem;
+}
+
+main {
+  padding: 1rem 1.1rem 1.1rem;
+}
+
+.full-width {
+  inline-size: 100%;
+  margin-block-start: 0.6rem;
+}
+
+#error:empty {
+  margin: 0;
+}
+
+#count {
+  margin-block: 0.6rem 0.2rem;
+}
+

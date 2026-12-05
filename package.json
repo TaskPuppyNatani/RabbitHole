@@ -1,0 +1,20 @@
+{
+  "name": "rabbithole",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": "^22.12.0 || >=24.0.0" },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc -p tsconfig.build.json && node scripts/copy-assets.mjs",
+    "lint": "web-ext lint --source-dir dist --warnings-as-errors",
+    "dev": "web-ext run --source-dir dist"
+  },
+  "devDependencies": {
+    "@types/firefox-webext-browser": "143.0.1",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2",
+    "web-ext": "10.9.0"
+  }
+}

@@ -1,0 +1,144 @@
+:root {
+  color-scheme: dark;
+  font: 0.9375rem/1.5 system-ui, sans-serif;
+  color: #f6efff;
+  background: #211633;
+}
+
+body {
+  margin: 0;
+  color: inherit;
+  background: inherit;
+}
+
+h1, h2, p {
+  margin-block-start: 0;
+}
+
+h1 {
+  color: #b0f5bd;
+  font-size: 1.35rem;
+  line-height: 1.2;
+  margin-block-end: 0;
+}
+
+label, button {
+  font-weight: 650;
+}
+
+input, button {
+  min-inline-size: 0;
+  min-block-size: 2.65rem;
+  padding: 0.4rem 0.65rem;
+  border: 1px solid #a893bf;
+  border-radius: 0.4rem;
+  box-sizing: border-box;
+  font: inherit;
+}
+
+input {
+  background: #322548;
+  color: inherit;
+}
+
+input::placeholder {
+  color: #c3b3d5;
+}
+
+button {
+  background: #a4efaf;
+  color: #15271a;
+  border-color: transparent;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+button:hover {
+  background: #bcf7c6;
+}
+
+button:disabled {
+  opacity: 0.7;
+  cursor: wait;
+}
+
+button.secondary {
+  background: #392a50;
+  border-color: #9e89b3;
+  color: #f6efff;
+}
+
+button.secondary:hover {
+  background: #493660;
+}
+
+button.danger {
+  background: #54273d;
+  border-color: #d98da4;
+  color: #fff0f4;
+}
+
+button.danger:hover {
+  background: #69314c;
+}
+
+:focus-visible {
+  outline: 2px solid #b0f5bd;
+  outline-offset: 3px;
+}
+
+.error {
+  color: #ffb8c7;
+}
+
+.privacy, .muted {
+  color: #d8cbe5;
+  font-size: 0.875rem;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.brand img {
+  width: 2.25rem;
+  height: 2.25rem;
+  flex: none;
+}
+
+.tagline {
+  color: #d8cbe5;
+  font-size: 0.875rem;
+  margin-block: 0.65rem 1rem;
+}
+
+.form-stack {
+  display: grid;
+  gap: 0.55rem;
+}
+
+.input-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.45rem;
+}
+
+.provider {
+  color: #d8cbe5;
+  font-size: 0.8rem;
+  margin: -0.15rem 0 0;
+}
+
+.button-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.notice {
+  border-top: 1px solid #78648e;
+  padding-block-start: 0.65rem;
+  margin-block: 1rem 0;
+}

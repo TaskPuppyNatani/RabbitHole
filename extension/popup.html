@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>RabbitHole</title>
+    <link rel="stylesheet" href="ui.css">
+    <link rel="stylesheet" href="popup.css">
+    <script type="module" src="popup.js"></script>
+  </head>
+  <body>
+    <main>
+      <header class="brand">
+        <img src="icons/rabbithole.svg" alt="">
+        <h1>RabbitHole</h1>
+      </header>
+      <p class="tagline">Feed your curiosity, not the algorithm.</p>
+      <form id="open-form" class="form-stack">
+        <label for="url">URL or search query</label>
+        <div class="input-row">
+          <input id="url" type="text" placeholder="Try a website or search" required
+                 autocomplete="off" spellcheck="false" aria-describedby="provider error">
+          <button id="paste" class="secondary" type="button">Paste</button>
+        </div>
+      <p id="provider" class="provider">Submitted searches open through DuckDuckGo.</p>
+        <button id="open" type="submit">Open in RabbitHole</button>
+      </form>
+      <button id="current-page" class="secondary full-width" type="button">Open current page in RabbitHole</button>
+      <p id="error" class="error" role="alert"></p>
+      <p id="count" role="status">Checking active isolated sessions…</p>
+      <button id="dashboard" class="secondary full-width" type="button">Open session dashboard</button>
+      <p class="privacy notice">Firefox may keep history. Reopening a page does not undo earlier tracking. Submitted searches go to DuckDuckGo. Sites can still link visits through your IP address, browser fingerprint, or account.</p>
+    </main>
+  </body>
+</html>

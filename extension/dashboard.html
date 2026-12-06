@@ -17,6 +17,15 @@
       </header>
       <p class="tagline">Feed your curiosity, not the algorithm.</p>
       <form id="open-form" class="form-stack">
+        <label for="session-target">Open in</label>
+        <select id="session-target" aria-describedby="session-availability">
+          <option value="">New isolated session (default)</option>
+        </select>
+        <p id="session-availability" class="provider muted" role="status">Checking active sessions…</p>
+        <label for="session-name">New session name (optional)</label>
+        <input id="session-name" type="text" maxlength="40" autocomplete="off"
+               aria-describedby="session-name-help">
+        <p id="session-name-help" class="provider muted">Up to 40 characters. Stored locally and not based on visited sites.</p>
         <label for="url">URL or search query</label>
         <div class="input-row">
           <input id="url" type="text" placeholder="Try a website or search" required

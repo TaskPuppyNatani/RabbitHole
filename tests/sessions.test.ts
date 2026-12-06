@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { Ownership, type OwnedIdentity } from '../src/ownership.js';
-import { IsolationError, Sessions } from '../src/sessions.js';
+import { Ownership, SessionLabelError, type OwnedIdentity } from '../src/ownership.js';
+import { IsolationError, SessionUnavailableError, Sessions } from '../src/sessions.js';
 
 function setup() {
   let nextStore = 20;
@@ -11,7 +11,11 @@ function setup() {
   const storage = {
     get: vi.fn(async () => ({ ...data })),
     set: vi.fn(async (entries: Record<string, unknown>) => { Object.assign(data, entries); }),
-    remove: vi.fn(async (key: string) => { delete data[key]; }),
+    remove: vi.fn(async (keys: string | string[]) => {
+      for (const key of Array.isArray(keys) ? keys : [keys]) {
+        delete data[key];
+      }
+    }),
   };
 
   function addIdentity(name: string, cookieStoreId = `firefox-container-${nextStore++}`) {
@@ -75,7 +79,7 @@ const ownedName = 'RabbitHole 0123456789abcdef';
 describe('RabbitHole sessions', () => {
   it('creates fresh stores per open and only navigates verified tabs after writing ownership', async () => {
     const { api, data, storage, ownership, sessions } = setup();
-    await Promise.all([sessions.open(destination, 2), sessions.open(destination, 3)]);
+    await Promise.all([sessions.open(destination, { windowId: 2 }), sessions.open(destination, { windowId: 3 })]);
     const [first, second] = await ownership.list() as [OwnedIdentity, OwnedIdentity];
     expect(first.cookieStoreId).not.toBe(second.cookieStoreId);
     expect(first.name).not.toBe(second.name);
@@ -96,8 +100,8 @@ describe('RabbitHole sessions', () => {
   });
 
   it('preserves a session until its last tab closes', async () => {
-    const { sessions, ownership, tabs, addTab, registry } = setup();
-    await sessions.open(destination);
+    const { sessions, ownership, tabs, addTab, registry, data } = setup();
+    await sessions.open(destination, { sessionLabel: 'Random Curiosity' });
     const { cookieStoreId } = (await ownership.list())[0]!;
     const child = addTab(cookieStoreId);
     tabs.delete(1);
@@ -108,17 +112,139 @@ describe('RabbitHole sessions', () => {
     await sessions.reconcile(ready);
     expect(registry.has(cookieStoreId)).toBe(false);
     expect(await ownership.list()).toEqual([]);
+    expect(data).toEqual({});
+  });
+
+  it('stores an optional custom label separately from the generated owned identity name', async () => {
+    const { sessions, ownership, data } = setup();
+    await sessions.open(destination, { sessionLabel: '  AI Research  ' });
+    const [identity] = await ownership.list();
+    expect(identity?.name).toMatch(/^RabbitHole [a-f0-9]{16}$/);
+    expect(identity?.label).toBe('AI Research');
+    expect(data[`rabbithole.owner:${identity?.cookieStoreId}`]).toBe(identity?.name);
+    expect(data[`rabbithole.label:${identity?.cookieStoreId}`]).toBe('AI Research');
+  });
+
+  it('validates session names before creating any browser state', async () => {
+    const { api, sessions } = setup();
+    await expect(sessions.open(destination, { sessionLabel: 'x'.repeat(41) }))
+      .rejects.toBeInstanceOf(SessionLabelError);
+    await expect(sessions.open(destination, { sessionLabel: 'Research\nTeam' }))
+      .rejects.toBeInstanceOf(SessionLabelError);
+    expect(api.contextualIdentities.create).not.toHaveBeenCalled();
+    expect(api.tabs.create).not.toHaveBeenCalled();
+  });
+
+  it('opens URLs and searches in a selected owned session without creating another identity', async () => {
+    const { api, sessions, ownership } = setup();
+    await sessions.open(destination, { sessionLabel: 'AI Research' });
+    const [identity] = await ownership.list();
+    await sessions.open('https://example.net/?utm_source=test', { cookieStoreId: identity!.cookieStoreId });
+    await sessions.open('rabbit habitats', { cookieStoreId: identity!.cookieStoreId });
+
+    expect(api.contextualIdentities.create).toHaveBeenCalledTimes(1);
+    expect(api.tabs.create.mock.calls.slice(1)).toEqual([
+      [{ cookieStoreId: identity!.cookieStoreId, url: 'about:blank', windowId: undefined }],
+      [{ cookieStoreId: identity!.cookieStoreId, url: 'about:blank', windowId: undefined }],
+    ]);
+    expect(api.tabs.update.mock.calls.slice(1)).toEqual([
+      [2, { url: 'https://example.net/' }],
+      [3, { url: 'https://duckduckgo.com/?q=rabbit%20habitats' }],
+    ]);
+    expect(await ownership.list()).toEqual([{ ...identity, label: 'AI Research' }]);
+    expect((await sessions.activeSessions())[0]?.tabs).toHaveLength(3);
+  });
+
+  it('serializes an existing-session open ahead of a cleanup sweep', async () => {
+    const { api, sessions, ownership, addTab } = setup();
+    await sessions.open(destination);
+    const [identity] = await ownership.list();
+    let enter!: () => void;
+    let release!: () => void;
+    const entered = new Promise<void>(resolve => { enter = resolve; });
+    const released = new Promise<void>(resolve => { release = resolve; });
+    api.tabs.create.mockImplementationOnce(async ({ cookieStoreId, url }) => {
+      enter();
+      await released;
+      return addTab(cookieStoreId!, url);
+    });
+
+    const opening = sessions.open(destination, { cookieStoreId: identity!.cookieStoreId });
+    await entered;
+    const sweep = sessions.reconcile(ready);
+    release();
+    await Promise.all([opening, sweep]);
+
+    expect(api.contextualIdentities.remove).not.toHaveBeenCalled();
+    expect(api.tabs.create).toHaveBeenLastCalledWith({
+      cookieStoreId: identity!.cookieStoreId,
+      url: 'about:blank',
+      windowId: undefined,
+    });
+    expect(await sessions.activeCount()).toBe(1);
+    expect((await sessions.activeSessions())[0]?.tabs).toHaveLength(2);
+  });
+
+  it('rejects stale and unowned session selections without opening a fallback tab', async () => {
+    const { api, sessions, ownership } = setup();
+    await expect(sessions.open(destination, { cookieStoreId: 'firefox-container-999' }))
+      .rejects.toBeInstanceOf(SessionUnavailableError);
+    await ownership.remember({ cookieStoreId: 'firefox-container-999', name: ownedName });
+    await expect(sessions.open(destination, { cookieStoreId: 'firefox-container-999' }))
+      .rejects.toBeInstanceOf(SessionUnavailableError);
+    expect(api.contextualIdentities.create).not.toHaveBeenCalled();
+    expect(api.tabs.create).not.toHaveBeenCalled();
+    expect(api.tabs.update).not.toHaveBeenCalled();
+  });
+
+  it('does not revive an owned session after its final tab has disappeared', async () => {
+    const { api, sessions, ownership, tabs } = setup();
+    await sessions.open(destination);
+    const [identity] = await ownership.list();
+    tabs.clear();
+    await expect(sessions.open(destination, { cookieStoreId: identity!.cookieStoreId }))
+      .rejects.toBeInstanceOf(SessionUnavailableError);
+    expect(api.tabs.create).toHaveBeenCalledTimes(1);
+    expect(api.contextualIdentities.remove).not.toHaveBeenCalled();
+  });
+
+  it('removes a wrongly stored staging tab without navigating it', async () => {
+    const { api, sessions, ownership, registry, tabs, addTab } = setup();
+    await sessions.open(destination);
+    const [identity] = await ownership.list();
+    api.tabs.create.mockImplementationOnce(async () => addTab('firefox-default'));
+    await expect(sessions.open(destination, { cookieStoreId: identity!.cookieStoreId }))
+      .rejects.toBeInstanceOf(IsolationError);
+    expect(api.tabs.update).toHaveBeenCalledTimes(1);
+    expect(api.tabs.remove).toHaveBeenCalledWith(2);
+    expect(tabs.size).toBe(1);
+    expect(registry.has(identity!.cookieStoreId)).toBe(true);
+    expect(await ownership.list()).toEqual([identity]);
+  });
+
+  it('keeps an existing session and its label when navigation into it fails', async () => {
+    const { api, sessions, ownership, registry, tabs } = setup();
+    await sessions.open(destination, { sessionLabel: 'Gaming' });
+    const [identity] = await ownership.list();
+    api.tabs.update.mockRejectedValueOnce(new Error('navigation refused'));
+    await expect(sessions.open(destination, { cookieStoreId: identity!.cookieStoreId }))
+      .rejects.toBeInstanceOf(IsolationError);
+    expect(api.tabs.remove).toHaveBeenCalledWith(2);
+    expect(registry.has(identity!.cookieStoreId)).toBe(true);
+    expect(tabs.size).toBe(1);
+    expect(await ownership.list()).toEqual([identity]);
   });
 
   it('exposes session IDs, generated labels, and tab counts without URLs or titles', async () => {
     const { sessions, ownership, addTab } = setup();
-    await sessions.open(destination);
+    await sessions.open(destination, { sessionLabel: 'Random Curiosity' });
     const { cookieStoreId, name } = (await ownership.list())[0]!;
     addTab(cookieStoreId, 'https://private.example/secret');
     const [session] = await sessions.activeSessions();
     expect(session).toEqual({
       cookieStoreId,
       name,
+      label: 'Random Curiosity',
       tabs: [{ id: 1, windowId: 1 }, { id: 2, windowId: 1 }],
     });
     expect(JSON.stringify(session)).not.toContain('private.example');
@@ -136,8 +262,8 @@ describe('RabbitHole sessions', () => {
   });
 
   it('closes one owned session and keeps unrelated containers and tabs open', async () => {
-    const { api, sessions, ownership, registry, tabs, addIdentity, addTab } = setup();
-    await sessions.open(destination);
+    const { api, sessions, ownership, registry, tabs, data, addIdentity, addTab } = setup();
+    await sessions.open(destination, { sessionLabel: 'Work Research' });
     const { cookieStoreId } = (await ownership.list())[0]!;
     const unrelated = addIdentity('User work container');
     addTab(unrelated.cookieStoreId);
@@ -147,6 +273,7 @@ describe('RabbitHole sessions', () => {
     expect(tabs.size).toBe(1);
     expect(api.tabs.remove).toHaveBeenCalledWith([1]);
     expect(await ownership.list()).toEqual([]);
+    expect(data).toEqual({});
     expect(await sessions.closeSession(unrelated.cookieStoreId)).toEqual({ closed: false, remainingTabs: 0 });
     expect(tabs.size).toBe(1);
   });
@@ -300,7 +427,7 @@ describe('RabbitHole sessions', () => {
   it('rolls back tab creation failure with no ordinary-tab fallback', async () => {
     const { api, sessions, ownership, registry } = setup();
     api.tabs.create.mockRejectedValueOnce(new Error('window closed'));
-    await expect(sessions.open(destination, 2)).rejects.toMatchObject({ cleanupPending: false });
+    await expect(sessions.open(destination, { windowId: 2 })).rejects.toMatchObject({ cleanupPending: false });
     expect(api.tabs.create).toHaveBeenCalledTimes(1);
     expect(api.tabs.update).not.toHaveBeenCalled();
     expect(registry.size).toBe(0);
@@ -308,10 +435,12 @@ describe('RabbitHole sessions', () => {
   });
 
   it('never navigates a tab returned from the wrong cookie store', async () => {
-    const { api, sessions, addTab, registry } = setup();
+    const { api, sessions, addTab, registry, tabs } = setup();
     api.tabs.create.mockImplementationOnce(async () => addTab('firefox-default'));
     await expect(sessions.open(destination)).rejects.toBeInstanceOf(IsolationError);
     expect(api.tabs.update).not.toHaveBeenCalled();
+    expect(api.tabs.remove).toHaveBeenCalledWith(1);
+    expect(tabs.size).toBe(0);
     expect(api.contextualIdentities.remove).toHaveBeenCalledWith('firefox-container-20');
     expect(registry.size).toBe(0);
   });

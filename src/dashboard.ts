@@ -1,8 +1,17 @@
 import type { ActiveSession } from './sessions.js';
-import { closeAllAfterConfirmation, pasteIntoInput } from './ui-actions.js';
+import {
+  closeAllAfterConfirmation,
+  pasteIntoInput,
+  sessionSelection,
+  updateSessionNameAvailability,
+  updateSessionSelector,
+} from './ui-actions.js';
 
 const form = document.querySelector<HTMLFormElement>('#open-form')!;
 const input = document.querySelector<HTMLInputElement>('#url')!;
+const sessionTarget = document.querySelector<HTMLSelectElement>('#session-target')!;
+const sessionName = document.querySelector<HTMLInputElement>('#session-name')!;
+const sessionAvailability = document.querySelector<HTMLParagraphElement>('#session-availability')!;
 const submitButton = document.querySelector<HTMLButtonElement>('#open')!;
 const pasteButton = document.querySelector<HTMLButtonElement>('#paste')!;
 const closeAllButton = document.querySelector<HTMLButtonElement>('#close-all')!;
@@ -18,13 +27,17 @@ function showError(message: string): void {
 async function open(value: string): Promise<void> {
   submitButton.disabled = true;
   showError('');
+  const selection = sessionSelection(sessionTarget, sessionName);
   try {
-    const { error } = await browser.runtime.sendMessage({ type: 'open', value });
+    const { error } = await browser.runtime.sendMessage({ type: 'open', value, ...selection });
     if (error) {
       showError(error);
       input.focus();
     } else {
       input.value = '';
+      if (!selection.cookieStoreId) {
+        sessionName.value = '';
+      }
       window.focus();
       await refresh();
     }
@@ -42,7 +55,7 @@ function appendSession(session: ActiveSession): void {
   const summary = document.createElement('div');
   const title = document.createElement('div');
   title.className = 'session-title';
-  title.textContent = `RabbitHole session ${session.name.slice(-6)}`;
+  title.textContent = session.label || `RabbitHole session ${session.name.slice(-6)}`;
   const count = document.createElement('div');
   count.className = 'muted';
   count.textContent = `${session.tabs.length} open ${session.tabs.length === 1 ? 'tab' : 'tabs'}`;
@@ -139,6 +152,19 @@ async function refresh(): Promise<void> {
     const { activeSessions, isolationEnabled } = await browser.runtime.sendMessage({
       type: 'dashboard-status',
     });
+    updateSessionSelector(
+      sessionTarget,
+      sessionAvailability,
+      isolationEnabled
+        ? activeSessions.map((session: ActiveSession) => ({
+          cookieStoreId: session.cookieStoreId,
+          name: session.name,
+          ...(session.label ? { label: session.label } : {}),
+          tabCount: session.tabs.length,
+        }))
+        : null,
+    );
+    updateSessionNameAvailability(sessionTarget, sessionName);
     sessionList.replaceChildren();
     if (!isolationEnabled) {
       countText.textContent = 'Session information unavailable.';
@@ -158,6 +184,8 @@ async function refresh(): Promise<void> {
   } catch {
     countText.textContent = 'Session information unavailable.';
     isolationText.textContent = 'RabbitHole could not check container isolation.';
+    updateSessionSelector(sessionTarget, sessionAvailability, null);
+    updateSessionNameAvailability(sessionTarget, sessionName);
   }
 }
 
@@ -165,6 +193,8 @@ form.addEventListener('submit', event => {
   event.preventDefault();
   void open(input.value);
 });
+
+sessionTarget.addEventListener('change', () => updateSessionNameAvailability(sessionTarget, sessionName));
 
 pasteButton.addEventListener('click', async () => {
   showError(await pasteIntoInput(input, navigator.clipboard));

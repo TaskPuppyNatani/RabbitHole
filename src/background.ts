@@ -1,6 +1,6 @@
 import { DestinationError } from './destination.js';
-import { Ownership } from './ownership.js';
-import { IsolationError, Sessions } from './sessions.js';
+import { Ownership, SessionLabelError } from './ownership.js';
+import { IsolationError, SessionUnavailableError, Sessions, type SessionOpenOptions } from './sessions.js';
 import { currentPageDestination } from './current-page.js';
 
 const menuId = 'rabbithole-open';
@@ -50,13 +50,22 @@ async function sweep(retry: boolean): Promise<void> {
   browser.alarms.create(retryAlarm, { delayInMinutes: 0.5 });
 }
 
-async function open(url: string, windowId?: number): Promise<{ error?: string }> {
+async function open(url: string, options: SessionOpenOptions = {}): Promise<{ error?: string }> {
   try {
-    await sessions.open(url, windowId);
+    await sessions.open(url, options);
     void browser.runtime.sendMessage({ type: 'sessions-changed' }).catch(() => undefined);
     return {};
   } catch (error) {
     if (error instanceof DestinationError) {
+      return { error: error.message };
+    }
+    if (error instanceof SessionLabelError) {
+      return { error: error.message };
+    }
+    if (error instanceof SessionUnavailableError) {
+      if (error.cleanupPending) {
+        scheduleCleanup(transitionDelay);
+      }
       return { error: error.message };
     }
     if (error instanceof IsolationError && error.cleanupPending) {
@@ -87,17 +96,38 @@ browser.menus.onClicked.addListener(async (info, tab) => {
   if (info.menuItemId !== menuId || typeof info.linkUrl !== 'string' || !tab || tab.incognito) {
     return;
   }
-  const result = await open(info.linkUrl, tab.windowId);
+  const result = await open(info.linkUrl, { windowId: tab.windowId });
   await browser.storage.session.set({ menuError: result.error ?? '' });
   if (result.error) {
     await browser.action.openPopup({ windowId: tab.windowId }).catch(() => undefined);
   }
 });
 
-async function popupStatus(): Promise<{ count: number | null; menuError: string }> {
+async function popupStatus(): Promise<{
+  count: number | null;
+  menuError: string;
+  sessionOptions: Array<{ cookieStoreId: string; name: string; label?: string; tabCount: number }> | null;
+}> {
   const { menuError } = await browser.storage.session.get('menuError');
-  const count = await sessions.activeCount().catch(() => null);
-  return { count, menuError: typeof menuError === 'string' ? menuError : '' };
+  try {
+    const activeSessions = await sessions.activeSessions();
+    return {
+      count: activeSessions.length,
+      menuError: typeof menuError === 'string' ? menuError : '',
+      sessionOptions: activeSessions.map(({ cookieStoreId, name, label, tabs }) => ({
+        cookieStoreId,
+        name,
+        ...(label ? { label } : {}),
+        tabCount: tabs.length,
+      })),
+    };
+  } catch {
+    return {
+      count: null,
+      menuError: typeof menuError === 'string' ? menuError : '',
+      sessionOptions: null,
+    };
+  }
 }
 
 browser.runtime.onMessage.addListener((message: unknown, sender) => {
@@ -130,7 +160,20 @@ browser.runtime.onMessage.addListener((message: unknown, sender) => {
     && 'value' in message
     && typeof message.value === 'string'
   ) {
-    return open(message.value);
+    const hasSelection = 'cookieStoreId' in message;
+    const cookieStoreId = hasSelection ? message.cookieStoreId : undefined;
+    const hasLabel = 'sessionLabel' in message;
+    const sessionLabel = 'sessionLabel' in message ? message.sessionLabel : undefined;
+    if (
+      (hasSelection && (typeof cookieStoreId !== 'string' || !cookieStoreId))
+      || (hasLabel && typeof sessionLabel !== 'string')
+    ) {
+      return Promise.resolve({ error: 'The selected RabbitHole session or session name is invalid.' });
+    }
+    return open(message.value, {
+      ...(hasSelection ? { cookieStoreId: cookieStoreId as string } : {}),
+      ...(hasLabel ? { sessionLabel: sessionLabel as string } : {}),
+    });
   }
   if (
     sender.url === dashboardUrl

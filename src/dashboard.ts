@@ -1,4 +1,5 @@
 import type { ActiveSession } from './sessions.js';
+import { normalizeDomain, siteOriginPatterns } from './domain-rules.js';
 import {
   closeAllAfterConfirmation,
   pasteIntoInput,
@@ -19,9 +20,28 @@ const countText = document.querySelector<HTMLParagraphElement>('#count')!;
 const isolationText = document.querySelector<HTMLParagraphElement>('#isolation')!;
 const errorText = document.querySelector<HTMLParagraphElement>('#error')!;
 const sessionList = document.querySelector<HTMLUListElement>('#session-list')!;
+const domainForm = document.querySelector<HTMLFormElement>('#domain-form')!;
+const domainInput = document.querySelector<HTMLInputElement>('#domain-input')!;
+const domainAddButton = document.querySelector<HTMLButtonElement>('#domain-add')!;
+const domainGlobalToggle = document.querySelector<HTMLInputElement>('#automatic-enabled')!;
+const domainStatus = document.querySelector<HTMLParagraphElement>('#domain-status')!;
+const domainRuleList = document.querySelector<HTMLUListElement>('#domain-rule-list')!;
+const automaticError = document.querySelector<HTMLParagraphElement>('#automatic-error')!;
+const dismissAutomaticError = document.querySelector<HTMLButtonElement>('#dismiss-automatic-error')!;
+
+interface DomainRuleStatus {
+  hostname: string;
+  enabled: boolean;
+  permissionGranted: boolean | null;
+}
 
 function showError(message: string): void {
   errorText.textContent = message;
+}
+
+function showDomainError(message: string): void {
+  automaticError.textContent = message;
+  dismissAutomaticError.hidden = !message;
 }
 
 async function open(value: string): Promise<void> {
@@ -147,6 +167,129 @@ async function closeAll(): Promise<void> {
   }
 }
 
+function updateDomainRule(hostname: string, enabled: boolean, toggle: HTMLInputElement): void {
+  let permissionRequest: Promise<boolean> | undefined;
+  if (enabled) {
+    try {
+      // Firefox requires this request to be made directly from the user's toggle action.
+      permissionRequest = browser.permissions.request({ origins: siteOriginPatterns(hostname) });
+    } catch {
+      showDomainError('Firefox could not request site access. Check the extension permissions and try again.');
+      toggle.checked = false;
+      return;
+    }
+  }
+  toggle.disabled = true;
+  void (async () => {
+    try {
+      if (permissionRequest && !(await permissionRequest)) {
+        showDomainError('Site access was not granted. This rule remains disabled until you approve Firefox’s request.');
+        toggle.checked = false;
+        return;
+      }
+      const result = await browser.runtime.sendMessage({
+        type: 'domain-set-enabled',
+        hostname,
+        enabled,
+      });
+      if (result?.error) {
+        showDomainError(result.error);
+        toggle.checked = !enabled;
+      } else {
+        showDomainError('');
+      }
+    } catch {
+      showDomainError('RabbitHole could not update this rule. Try again.');
+      toggle.checked = !enabled;
+    } finally {
+      toggle.disabled = false;
+      await refreshDomainSettings();
+    }
+  })();
+}
+
+function appendDomainRule(rule: DomainRuleStatus, globalEnabled: boolean): void {
+  const item = document.createElement('li');
+  item.className = 'domain-rule';
+
+  const info = document.createElement('div');
+  const hostname = document.createElement('div');
+  hostname.className = 'domain-rule-host';
+  hostname.textContent = rule.hostname;
+  const permission = document.createElement('div');
+  permission.className = 'domain-rule-permission';
+  if (rule.permissionGranted === null) {
+    permission.textContent = 'Site access status unavailable';
+    permission.classList.add('missing');
+  } else if (rule.permissionGranted) {
+    permission.textContent = `Site access granted · ${rule.enabled && globalEnabled ? 'Automatic isolation enabled' : rule.enabled ? 'Rule enabled · global switch off' : 'Automatic isolation disabled'}`;
+    permission.classList.add('permission-state');
+  } else {
+    permission.textContent = 'Site access not granted · rule disabled';
+    permission.classList.add('missing');
+  }
+  info.append(hostname, permission);
+
+  const controls = document.createElement('div');
+  controls.className = 'domain-rule-controls';
+  const label = document.createElement('label');
+  label.className = 'switch-control';
+  const toggle = document.createElement('input');
+  toggle.type = 'checkbox';
+  toggle.checked = rule.enabled;
+  toggle.setAttribute('aria-label', `Enable automatic isolation for ${rule.hostname}`);
+  toggle.addEventListener('change', () => updateDomainRule(rule.hostname, toggle.checked, toggle));
+  label.append(toggle);
+
+  const remove = document.createElement('button');
+  remove.type = 'button';
+  remove.className = 'danger';
+  remove.textContent = 'Remove';
+  remove.setAttribute('aria-label', `Remove ${rule.hostname} and its site access`);
+  remove.addEventListener('click', () => void removeDomainRule(rule.hostname, remove));
+  controls.append(label, remove);
+  item.append(info, controls);
+  domainRuleList.append(item);
+}
+
+async function removeDomainRule(hostname: string, button: HTMLButtonElement): Promise<void> {
+  button.disabled = true;
+  try {
+    const result = await browser.runtime.sendMessage({ type: 'domain-remove', hostname });
+    if (result?.error) {
+      showDomainError(result.error);
+    } else {
+      showDomainError('');
+    }
+  } catch {
+    showDomainError('RabbitHole could not remove this rule. Try again.');
+  } finally {
+    await refreshDomainSettings();
+  }
+}
+
+async function refreshDomainSettings(): Promise<void> {
+  try {
+    const status = await browser.runtime.sendMessage({ type: 'domain-settings-status' });
+    if (status.error) {
+      domainStatus.textContent = status.error;
+      return;
+    }
+    domainGlobalToggle.checked = status.globalEnabled;
+    domainRuleList.replaceChildren();
+    const rules = status.rules as DomainRuleStatus[];
+    domainStatus.textContent = rules.length
+      ? `${rules.length} domain ${rules.length === 1 ? 'rule' : 'rules'}`
+      : 'No domain rules. Automatic isolation is disabled until you add one.';
+    rules.forEach(rule => appendDomainRule(rule, status.globalEnabled));
+    if (status.automaticIsolationError && !automaticError.textContent) {
+      showDomainError(status.automaticIsolationError);
+    }
+  } catch {
+    domainStatus.textContent = 'Automatic-isolation settings are unavailable. Try again.';
+  }
+}
+
 async function refresh(): Promise<void> {
   try {
     const { activeSessions, isolationEnabled } = await browser.runtime.sendMessage({
@@ -194,6 +337,56 @@ form.addEventListener('submit', event => {
   void open(input.value);
 });
 
+domainForm.addEventListener('submit', event => {
+  event.preventDefault();
+  let hostname: string;
+  try {
+    hostname = normalizeDomain(domainInput.value);
+  } catch (error) {
+    showDomainError(error instanceof Error ? error.message : 'Enter a valid website hostname.');
+    domainInput.focus();
+    return;
+  }
+  domainAddButton.disabled = true;
+  void browser.runtime.sendMessage({ type: 'domain-add', hostname })
+    .then(result => {
+      if (result?.error) {
+        showDomainError(result.error);
+      } else {
+        domainInput.value = '';
+        showDomainError('');
+      }
+    })
+    .catch(() => showDomainError('RabbitHole could not save this domain rule. Try again.'))
+    .finally(async () => {
+      domainAddButton.disabled = false;
+      await refreshDomainSettings();
+    });
+});
+
+domainGlobalToggle.addEventListener('change', () => {
+  const enabled = domainGlobalToggle.checked;
+  domainGlobalToggle.disabled = true;
+  void browser.runtime.sendMessage({ type: 'domain-set-global', enabled })
+    .then(result => {
+      if (result?.error) {
+        showDomainError(result.error);
+      } else {
+        showDomainError('');
+      }
+    })
+    .catch(() => showDomainError('RabbitHole could not update automatic isolation. Try again.'))
+    .finally(async () => {
+      domainGlobalToggle.disabled = false;
+      await refreshDomainSettings();
+    });
+});
+
+dismissAutomaticError.addEventListener('click', async () => {
+  await browser.runtime.sendMessage({ type: 'clear-automatic-isolation-error' }).catch(() => undefined);
+  showDomainError('');
+});
+
 sessionTarget.addEventListener('change', () => updateSessionNameAvailability(sessionTarget, sessionName));
 
 pasteButton.addEventListener('click', async () => {
@@ -205,7 +398,15 @@ browser.runtime.onMessage.addListener(message => {
   if (message?.type === 'sessions-changed') {
     void refresh();
   }
+  if (message?.type === 'domain-rules-changed' || message?.type === 'automatic-isolation-error') {
+    void refreshDomainSettings();
+  }
 });
-browser.storage.local.onChanged.addListener(() => void refresh());
+browser.storage.local.onChanged.addListener(() => {
+  void refresh();
+  void refreshDomainSettings();
+});
+browser.storage.session.onChanged.addListener(() => void refreshDomainSettings());
 
 void refresh();
+void refreshDomainSettings();

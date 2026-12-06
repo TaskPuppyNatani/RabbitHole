@@ -49,6 +49,35 @@
         <p id="error" class="error" role="alert"></p>
       </section>
 
+      <section class="automatic-isolation" aria-labelledby="automatic-title">
+        <div class="section-heading">
+          <div>
+            <h2 id="automatic-title">Automatic domain isolation</h2>
+            <p class="muted">Experimental. Choose each site and grant its HTTP and HTTPS access.</p>
+          </div>
+          <label class="switch-control" for="automatic-enabled">
+            <span>Automatic isolation</span>
+            <input id="automatic-enabled" type="checkbox" aria-label="Enable automatic domain isolation">
+          </label>
+        </div>
+        <p class="muted">RabbitHole requests Firefox's blocking request APIs at installation. Site access is requested only for the exact hostnames you enable here.</p>
+        <p class="domain-intro">For an enabled domain with site access, RabbitHole isolates eligible top-level GET navigations whether a link, address-bar entry, script, or redirect starts them. This is standing authorization for that hostname.</p>
+        <form id="domain-form" class="domain-form">
+          <label for="domain-input">Website domain</label>
+          <div class="input-row">
+            <input id="domain-input" type="text" placeholder="Enter website domain" autocomplete="off" spellcheck="false" required>
+            <button id="domain-add" type="submit">Add</button>
+          </div>
+        </form>
+        <p id="domain-status" class="muted" role="status">Checking domain rules and site permissions…</p>
+        <ul id="domain-rule-list" aria-live="polite"></ul>
+        <p id="automatic-error" class="error" role="alert"></p>
+        <button id="dismiss-automatic-error" class="secondary" type="button" hidden>Dismiss error</button>
+        <div class="privacy notice" role="note">
+          <p>RabbitHole only handles requests Firefox exposes as eligible main-frame navigations. If Firefox cannot confirm the rule, permission, or tab context, the request may continue in its current tab. Redirect hops before a matching destination, same-document changes, cached pages, service-worker activity, and other unobservable activity may remain outside protection. Speculative requests are excluded. Cookie separation does not prevent history, IP, fingerprint, or account-based linking.</p>
+        </div>
+      </section>
+
       <section class="privacy notice" aria-labelledby="privacy-title">
         <h2 id="privacy-title">About isolation</h2>
         <p>Containers separate cookies. Firefox may retain browsing history, and sites can still link visits through your IP address, browser fingerprint, or account.</p>

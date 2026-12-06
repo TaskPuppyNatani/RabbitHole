@@ -26,6 +26,7 @@ export interface SessionOpenOptions {
   windowId?: number;
   cookieStoreId?: string;
   sessionLabel?: string;
+  beforeNavigate?: () => Promise<boolean>;
 }
 
 export class IsolationError extends Error {
@@ -81,7 +82,7 @@ export class Sessions {
         }
         identity = { cookieStoreId: created.cookieStoreId, name, ...(label ? { label } : {}) };
         await this.ownership.remember(identity);
-        await this.openTab(url, identity, options.windowId);
+        await this.openTab(url, identity, options.windowId, options.beforeNavigate);
       } catch {
         const cleanupPending = identity ? await this.rollback(identity) : false;
         throw new IsolationError(cleanupPending);
@@ -89,7 +90,12 @@ export class Sessions {
     });
   }
 
-  private async openTab(url: string, identity: OwnedIdentity, windowId?: number): Promise<void> {
+  private async openTab(
+    url: string,
+    identity: OwnedIdentity,
+    windowId?: number,
+    beforeNavigate?: () => Promise<boolean>,
+  ): Promise<void> {
     let stagingTab: number | undefined;
     try {
       const tab = await this.api.tabs.create({ url: 'about:blank', cookieStoreId: identity.cookieStoreId, windowId });
@@ -99,6 +105,9 @@ export class Sessions {
       }
       if (!(await this.stillOwned(identity))) {
         throw new SessionUnavailableError(false);
+      }
+      if (beforeNavigate && !(await beforeNavigate())) {
+        throw new IsolationError(false);
       }
       await this.api.tabs.update(tab.id, { url });
     } catch (error) {

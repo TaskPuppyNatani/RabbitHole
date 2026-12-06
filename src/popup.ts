@@ -23,13 +23,15 @@ function showError(message: string): void {
 
 async function refreshCount(): Promise<void> {
   try {
-    const { count, menuError, sessionOptions } = await browser.runtime.sendMessage({ type: 'status' });
+    const { count, menuError, automaticIsolationError, sessionOptions } = await browser.runtime.sendMessage({ type: 'status' });
     countText.textContent = count === null
       ? 'Active isolated session count unavailable.'
       : `${count} active isolated ${count === 1 ? 'session' : 'sessions'}`;
     updateSessionSelector(sessionTarget, sessionAvailability, sessionOptions ?? null);
     updateSessionNameAvailability(sessionTarget, sessionName);
-    if (menuError && !errorText.textContent) {
+    if (automaticIsolationError && !errorText.textContent) {
+      showError(automaticIsolationError);
+    } else if (menuError && !errorText.textContent) {
       showError(menuError);
     }
   } catch {

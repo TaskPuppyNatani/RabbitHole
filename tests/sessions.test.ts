@@ -99,6 +99,23 @@ describe('RabbitHole sessions', () => {
     expect(await sessions.activeCount()).toBe(2);
   });
 
+  it('rechecks authorization after creating an owned staging tab and before destination navigation', async () => {
+    const { api, sessions, ownership, registry, tabs } = setup();
+    const authorize = vi.fn(async () => true);
+    await sessions.open(destination, { beforeNavigate: authorize });
+    const [identity] = await ownership.list();
+    expect(authorize).toHaveBeenCalledOnce();
+    expect(api.tabs.update).toHaveBeenCalledWith(1, { url: 'https://example.org/?v=keep' });
+    expect(registry.has(identity!.cookieStoreId)).toBe(true);
+
+    const deny = vi.fn(async () => false);
+    await expect(sessions.open(destination, { beforeNavigate: deny })).rejects.toBeInstanceOf(IsolationError);
+    expect(deny).toHaveBeenCalledOnce();
+    expect(api.tabs.update).toHaveBeenCalledTimes(1);
+    expect(tabs.size).toBe(1);
+    expect(registry.size).toBe(1);
+  });
+
   it('preserves a session until its last tab closes', async () => {
     const { sessions, ownership, tabs, addTab, registry, data } = setup();
     await sessions.open(destination, { sessionLabel: 'Random Curiosity' });

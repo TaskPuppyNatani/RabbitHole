@@ -13,6 +13,120 @@ main {
   margin-block-start: 2rem;
 }
 
+.automatic-isolation {
+  margin-block-start: 2rem;
+}
+
+.automatic-isolation h2 {
+  margin: 0;
+}
+
+.domain-intro {
+  color: #d8cbe5;
+  margin-block: 0.9rem;
+}
+
+.domain-form {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.switch-control {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  color: #d8cbe5;
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+.switch-control input {
+  appearance: none;
+  width: 2.5rem;
+  min-inline-size: 2.5rem;
+  min-block-size: 1.4rem;
+  height: 1.4rem;
+  padding: 0.12rem;
+  border: 0;
+  border-radius: 1rem;
+  background: #665a72;
+  cursor: pointer;
+}
+
+.switch-control input::before {
+  content: "";
+  display: block;
+  width: 1.15rem;
+  height: 1.15rem;
+  border-radius: 50%;
+  background: #f6efff;
+  transition: transform 120ms ease;
+}
+
+.switch-control input:checked {
+  background: #4b8157;
+}
+
+.switch-control input:checked::before {
+  transform: translateX(1.1rem);
+  background: #b0f5bd;
+}
+
+#domain-status {
+  margin-block: 0.65rem;
+}
+
+#domain-rule-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.6rem;
+}
+
+.domain-rule {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.75rem;
+  border-radius: 0.55rem;
+  background: #322548;
+}
+
+.domain-rule-host {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.domain-rule-permission {
+  color: #d8cbe5;
+  font-size: 0.8rem;
+}
+
+.domain-rule-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.domain-rule-controls button {
+  min-block-size: 2.2rem;
+  padding-inline: 0.65rem;
+}
+
+.permission-state {
+  color: #b0f5bd;
+}
+
+.permission-state.missing {
+  color: #ffc0c9;
+}
+
+#automatic-error:not(:empty) {
+  margin-block: 0.7rem 0;
+}
+
 .section-heading {
   display: flex;
   align-items: center;

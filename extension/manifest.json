@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "RabbitHole",
   "version": "0.1.0",
-  "description": "Open a link in a fresh Firefox container.",
+  "description": "Open links and isolate eligible navigations in fresh Firefox containers.",
   "browser_specific_settings": {
     "gecko": {
       "id": "rabbithole@taskpuppynatani",
@@ -16,7 +16,8 @@
     "32": "icons/rabbithole.svg",
     "64": "icons/rabbithole.svg"
   },
-  "permissions": ["activeTab", "alarms", "clipboardRead", "contextualIdentities", "cookies", "menus", "storage"],
+  "permissions": ["activeTab", "alarms", "clipboardRead", "contextualIdentities", "cookies", "menus", "storage", "webRequest", "webRequestBlocking"],
+  "optional_host_permissions": ["http://*/*", "https://*/*"],
   "background": { "page": "background.html" },
   "action": {
     "default_title": "RabbitHole",

@@ -2,3 +2,7 @@ node_modules/
 dist/
 web-ext-artifacts/
 coverage/
+
+# Local AI agent policies
+/CODEX-USAGE-SUBAGENT-POLICYv*.MD
+/MODEL-NEUTRAL-USAGE-SUBAGENT-POLICYv*.MD

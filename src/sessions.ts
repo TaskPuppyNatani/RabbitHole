@@ -1,5 +1,11 @@
 import { resolveInput } from './input.js';
-import { isOwnedIdentity, type OwnedIdentity, type Ownership } from './ownership.js';
+import {
+  isOwnedIdentity,
+  normalizeSessionLabel,
+  SessionLabelError,
+  type OwnedIdentity,
+  type Ownership,
+} from './ownership.js';
 
 type SessionBrowser = {
   contextualIdentities: Pick<typeof browser.contextualIdentities, 'create' | 'query' | 'remove'>;
@@ -12,12 +18,25 @@ type SessionBrowser = {
 export interface ActiveSession {
   cookieStoreId: string;
   name: string;
+  label?: string;
   tabs: Array<{ id: number; windowId: number }>;
+}
+
+export interface SessionOpenOptions {
+  windowId?: number;
+  cookieStoreId?: string;
+  sessionLabel?: string;
 }
 
 export class IsolationError extends Error {
   constructor(readonly cleanupPending: boolean) {
     super('Firefox could not open an isolated tab. Check that Container Tabs are enabled.');
+  }
+}
+
+export class SessionUnavailableError extends Error {
+  constructor(readonly cleanupPending: boolean) {
+    super('That RabbitHole session is no longer available. Choose New isolated session or another active session.');
   }
 }
 
@@ -32,31 +51,70 @@ export class Sessions {
     return result;
   }
 
-  open(input: string, windowId?: number): Promise<void> {
+  open(input: string, options: SessionOpenOptions = {}): Promise<void> {
     return this.serialize(async () => {
       const url = resolveInput(input);
+      const label = normalizeSessionLabel(options.sessionLabel);
+
+      if (options.cookieStoreId !== undefined) {
+        if (label) {
+          throw new SessionLabelError('Session names can only be set for a new isolated session.');
+        }
+        const identity = await this.ownedIdentity(options.cookieStoreId);
+        if (!identity) {
+          throw new SessionUnavailableError(false);
+        }
+        const openTabs = await this.tabsIn(identity);
+        if (!openTabs.some(tab => tab.cookieStoreId === identity.cookieStoreId && tab.id !== undefined)) {
+          throw new SessionUnavailableError(false);
+        }
+        await this.openTab(url, identity, options.windowId);
+        return;
+      }
+
       const name = `RabbitHole ${crypto.randomUUID().replaceAll('-', '').slice(0, 16)}`;
       let identity: OwnedIdentity | undefined;
-      let stagingTab: number | undefined;
       try {
         const created = await this.api.contextualIdentities.create({ name, color: 'purple', icon: 'circle' });
         if (created.name !== name || !isOwnedIdentity(created)) {
           throw new IsolationError(false);
         }
-        identity = { cookieStoreId: created.cookieStoreId, name };
+        identity = { cookieStoreId: created.cookieStoreId, name, ...(label ? { label } : {}) };
         await this.ownership.remember(identity);
-
-        const tab = await this.api.tabs.create({ url: 'about:blank', cookieStoreId: identity.cookieStoreId, windowId });
-        if (tab.cookieStoreId !== identity.cookieStoreId || tab.id === undefined) {
-          throw new IsolationError(false);
-        }
-        stagingTab = tab.id;
-        await this.api.tabs.update(stagingTab, { url });
+        await this.openTab(url, identity, options.windowId);
       } catch {
-        const cleanupPending = identity ? await this.rollback(identity, stagingTab) : false;
+        const cleanupPending = identity ? await this.rollback(identity) : false;
         throw new IsolationError(cleanupPending);
       }
     });
+  }
+
+  private async openTab(url: string, identity: OwnedIdentity, windowId?: number): Promise<void> {
+    let stagingTab: number | undefined;
+    try {
+      const tab = await this.api.tabs.create({ url: 'about:blank', cookieStoreId: identity.cookieStoreId, windowId });
+      stagingTab = tab.id;
+      if (tab.cookieStoreId !== identity.cookieStoreId || tab.id === undefined) {
+        throw new IsolationError(false);
+      }
+      if (!(await this.stillOwned(identity))) {
+        throw new SessionUnavailableError(false);
+      }
+      await this.api.tabs.update(tab.id, { url });
+    } catch (error) {
+      let cleanupPending = false;
+      if (stagingTab !== undefined) {
+        try {
+          await this.api.tabs.remove(stagingTab);
+        } catch {
+          cleanupPending = true;
+        }
+      }
+      if (error instanceof SessionUnavailableError) {
+        throw new SessionUnavailableError(cleanupPending);
+      }
+      throw new IsolationError(cleanupPending || (error instanceof IsolationError && error.cleanupPending));
+    }
   }
 
   private async rollback(identity: OwnedIdentity, stagingTab?: number): Promise<boolean> {

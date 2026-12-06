@@ -26,7 +26,7 @@ label, button {
   font-weight: 650;
 }
 
-input, button {
+input, select, button {
   min-inline-size: 0;
   min-block-size: 2.65rem;
   padding: 0.4rem 0.65rem;
@@ -36,7 +36,7 @@ input, button {
   font: inherit;
 }
 
-input {
+input, select {
   background: #322548;
   color: inherit;
 }
@@ -60,6 +60,10 @@ button:hover {
 button:disabled {
   opacity: 0.7;
   cursor: wait;
+}
+
+select:disabled {
+  opacity: 0.7;
 }
 
 button.secondary {
